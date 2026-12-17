@@ -1,0 +1,8 @@
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: login-app
+  labels:
+    app: login-project
+    environment: development

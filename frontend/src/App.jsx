@@ -18,7 +18,7 @@ function App() {
       const endpoint = isRegister ? "register" : "login";
 
       const response = await fetch(
-        `http://localhost:5000/api/auth/${endpoint}`,
+        `/api/auth/${endpoint}`,
         {
           method: "POST",
           headers: {
