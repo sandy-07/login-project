@@ -25,7 +25,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      # 3. Login to GitHub Container Registry
+      # 3. Login to GHCR
       - name: Login to GHCR
         uses: docker/login-action@v3
         with:
@@ -33,7 +33,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # 4. Build and push frontend image
+      # 4. Build and push frontend
       - name: Build and push frontend
         uses: docker/build-push-action@v6
         with:
@@ -43,7 +43,7 @@ jobs:
             ghcr.io/sandy-07/login-project-frontend:${{ github.sha }}
             ghcr.io/sandy-07/login-project-frontend:latest
 
-      # 5. Build and push backend image
+      # 5. Build and push backend
       - name: Build and push backend
         uses: docker/build-push-action@v6
         with:
@@ -53,7 +53,7 @@ jobs:
             ghcr.io/sandy-07/login-project-backend:${{ github.sha }}
             ghcr.io/sandy-07/login-project-backend:latest
 
-      # 6. Temporary GitHub OIDC diagnostics
+      # 6. Debug GitHub OIDC claims
       - name: Debug GitHub OIDC claims
         uses: actions/github-script@v7
         with:
@@ -62,11 +62,26 @@ jobs:
             const payload = JSON.parse(
               Buffer.from(token.split('.')[1], 'base64url').toString()
             );
-            core.info(`OIDC issuer: ${payload.iss}`);
-            core.info(`OIDC audience: ${JSON.stringify(payload.aud)}`);
-            core.info(`OIDC subject: ${payload.sub}`);
 
-      # 7. Authenticate to AWS using GitHub OIDC
+            const claims = [
+              ['OIDC issuer', payload.iss],
+              ['OIDC audience', JSON.stringify(payload.aud)],
+              ['OIDC subject', payload.sub]
+            ];
+
+            for (const [name, value] of claims) {
+              core.info(`${name}: ${value}`);
+            }
+
+            await core.summary
+              .addHeading('GitHub OIDC Diagnostic Results')
+              .addTable([
+                [{data: 'Claim', header: true}, {data: 'Value', header: true}],
+                ...claims.map(([name, value]) => [name, String(value)])
+              ])
+              .write();
+
+      # 7. Authenticate to AWS
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
