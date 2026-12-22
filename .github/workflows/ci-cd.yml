@@ -1,4 +1,4 @@
-
+```yaml
 name: Login Project CI-CD
 
 on:
@@ -25,7 +25,7 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      # 3. Login to GHCR
+      # 3. Login to GitHub Container Registry
       - name: Login to GHCR
         uses: docker/login-action@v3
         with:
@@ -33,7 +33,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      # 4. Build and push frontend
+      # 4. Build and push frontend image
       - name: Build and push frontend
         uses: docker/build-push-action@v6
         with:
@@ -43,7 +43,7 @@ jobs:
             ghcr.io/sandy-07/login-project-frontend:${{ github.sha }}
             ghcr.io/sandy-07/login-project-frontend:latest
 
-      # 5. Build and push backend
+      # 5. Build and push backend image
       - name: Build and push backend
         uses: docker/build-push-action@v6
         with:
@@ -53,68 +53,54 @@ jobs:
             ghcr.io/sandy-07/login-project-backend:${{ github.sha }}
             ghcr.io/sandy-07/login-project-backend:latest
 
-      # 6. Debug GitHub OIDC claims
-      - name: Debug GitHub OIDC claims
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const token = await core.getIDToken('sts.amazonaws.com');
-            const payload = JSON.parse(
-              Buffer.from(token.split('.')[1], 'base64url').toString()
-            );
-
-            const claims = [
-              ['OIDC issuer', payload.iss],
-              ['OIDC audience', JSON.stringify(payload.aud)],
-              ['OIDC subject', payload.sub]
-            ];
-
-            for (const [name, value] of claims) {
-              core.info(`${name}: ${value}`);
-            }
-
-            await core.summary
-              .addHeading('GitHub OIDC Diagnostic Results')
-              .addTable([
-                [{data: 'Claim', header: true}, {data: 'Value', header: true}],
-                ...claims.map(([name, value]) => [name, String(value)])
-              ])
-              .write();
-
-      # 7. Authenticate to AWS
+      # 6. Authenticate to AWS using GitHub OIDC
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: ap-southeast-2
 
-      # 8. Configure kubectl
-      - name: Configure kubectl
-        run: |
-          aws eks update-kubeconfig \
-            --region ap-southeast-2 \
-            --name login-project-eks
+      # 7. Deploy to EKS through EC2 SSH
+      - name: Deploy to EKS through EC2
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_PRIVATE_KEY }}
+          script: |
+            set -e
 
-      # 9. Deploy updated images to EKS
-      - name: Deploy to EKS
-        run: |
-          kubectl set image deployment/frontend \
-            frontend=ghcr.io/sandy-07/login-project-frontend:${{ github.sha }} \
-            -n login-app
+            echo "Configuring EKS access..."
 
-          kubectl set image deployment/backend \
-            backend=ghcr.io/sandy-07/login-project-backend:${{ github.sha }} \
-            -n login-app
+            aws eks update-kubeconfig \
+              --region ap-southeast-2 \
+              --name login-project-eks
 
-      # 10. Verify deployment
-      - name: Verify EKS rollout
-        run: |
-          kubectl rollout status deployment/frontend \
-            -n login-app --timeout=180s
+            echo "Deploying frontend..."
 
-          kubectl rollout status deployment/backend \
-            -n login-app --timeout=180s
+            kubectl set image deployment/frontend \
+              frontend=ghcr.io/sandy-07/login-project-frontend:${{ github.sha }} \
+              -n login-app
 
-          kubectl get pods -n login-app
+            echo "Deploying backend..."
 
-          echo "EKS deployment completed successfully!"
+            kubectl set image deployment/backend \
+              backend=ghcr.io/sandy-07/login-project-backend:${{ github.sha }} \
+              -n login-app
+
+            echo "Checking frontend rollout..."
+
+            kubectl rollout status deployment/frontend \
+              -n login-app --timeout=180s
+
+            echo "Checking backend rollout..."
+
+            kubectl rollout status deployment/backend \
+              -n login-app --timeout=180s
+
+            echo "Checking application pods..."
+
+            kubectl get pods -n login-app
+
+            echo "EKS deployment completed successfully!"
+```~
